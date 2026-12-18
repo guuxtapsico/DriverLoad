@@ -1,0 +1,301 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+
+namespace DriverLoad
+{
+    internal sealed class Dashboard
+    {
+        internal readonly Window Window;
+        readonly Button[] tabs;
+        readonly string[] labels = { "Todos", "Atualizações", "Sem driver", "Verificar" };
+        readonly Button scan;
+        readonly StackPanel rows;
+        Inventory inventory;
+        Catalog catalog;
+        int selected;
+        bool searching, demo;
+
+        T Get<T>(string name) { return (T)Window.FindName(name); }
+        static Brush Paint(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
+
+        internal Dashboard()
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
+                Window = (Window)XamlReader.Load(stream);
+            tabs = new[] { Get<Button>("All"), Get<Button>("Updates"), Get<Button>("Missing"), Get<Button>("Review") };
+            foreach (var tab in tabs) tab.Click += (s, e) => { selected = Array.IndexOf(tabs, (Button)s); Refresh(); };
+            scan = Get<Button>("Scan");
+            rows = Get<StackPanel>("Rows");
+            scan.Click += (s, e) => Scan();
+            Get<Button>("About").Click += (s, e) => Info("DriverLoad 1.0.0\n\nVerifica vídeo, áudio, rede, Bluetooth e câmeras. Selecione uma linha para ver os detalhes.\n\nO Windows Update pode oferecer drivers opcionais ou diferentes dos disponíveis no site do fabricante. Uma oferta não prova que o driver instalado está desatualizado.\n\nO inventário fica neste PC. A consulta online usa o serviço de atualização configurado no Windows.");
+            Get<Button>("Manager").Click += (s, e) => Open(System.IO.Path.Combine(Environment.SystemDirectory, "mmc.exe"),
+                "\"" + System.IO.Path.Combine(Environment.SystemDirectory, "devmgmt.msc") + "\"");
+            Get<Button>("Settings").Click += (s, e) => Open("ms-settings:windowsupdate", "");
+        }
+
+        void Info(string message)
+        {
+            Dialog(message, false);
+        }
+
+        bool Dialog(string message, bool install)
+        {
+            string[] parts = message.Split(new[] { '\n' }, 2);
+            var panel = new StackPanel { Margin = new Thickness(24) };
+            var dialog = new Window { Title = "DriverLoad", Owner = Window, Width = 490,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+                ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Content = panel,
+                Background = Brushes.White, FontFamily = Window.FontFamily, FontSize = 14 };
+            var title = Text(parts[0], "#17263E", 20, true);
+            title.TextWrapping = TextWrapping.Wrap;
+            panel.Children.Add(title);
+            var copy = Text(parts.Length > 1 ? parts[1].Trim() : "", "#415574", 14, false);
+            copy.TextWrapping = TextWrapping.Wrap;
+            copy.LineHeight = 21;
+            panel.Children.Add(new ScrollViewer { Content = copy, MaxHeight = Math.Min(345, SystemParameters.WorkArea.Height * 0.5),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 12, 0, 22) });
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var style = (Style)Window.FindResource(typeof(Button));
+            var close = new Button { Style = style, Content = install ? "Cancelar" : "Fechar", IsCancel = true,
+                Padding = new Thickness(20, 9, 20, 9), Background = Paint("#E9EFFA") };
+            actions.Children.Add(close);
+            if (install)
+            {
+                var next = new Button { Style = style, Content = "Revisar instalação", Background = Paint("#275BEC"),
+                    Foreground = Brushes.White, Margin = new Thickness(10,0,0,0), Padding = new Thickness(18,9,18,9) };
+                next.Click += (s, e) => dialog.DialogResult = true;
+                actions.Children.Add(next);
+            }
+            panel.Children.Add(actions);
+            return dialog.ShowDialog() == true;
+        }
+
+        void Open(string file, string args)
+        {
+            try { Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true }); }
+            catch (Exception ex) { Info("Não foi possível abrir essa ferramenta. " + ex.Message); }
+        }
+
+        internal async void Scan()
+        {
+            if (searching) return;
+            demo = false;
+            searching = true;
+            scan.IsEnabled = false;
+            selected = 0;
+            inventory = null;
+            catalog = null;
+            Header("Analisando o computador…", "Identificando os dispositivos conectados.", false);
+            Refresh();
+            try
+            {
+                inventory = await Task.Run(() => Inventory.Read());
+                Header("Procurando atualizações…", "Consultando o Windows Update. Você já pode conferir os drivers instalados.", false);
+                Refresh();
+                var request = Task.Run(() => Catalog.Read());
+                if (await Task.WhenAny(request, Task.Delay(TimeSpan.FromMinutes(2))) == request)
+                    catalog = await request;
+                else catalog = new Catalog { Warning = "O Windows Update demorou para responder. Tente outra vez." };
+                searching = false;
+                Report(inventory, catalog, false);
+            }
+            catch (Exception ex)
+            {
+                searching = false;
+                Header("Análise interrompida", "Não foi possível concluir a leitura do sistema (" + Catalog.ErrorCode(ex) + "). Tente novamente.", true);
+                Refresh();
+            }
+            finally { scan.IsEnabled = true; }
+        }
+
+        internal void Report(Inventory data, Catalog found, bool sample)
+        {
+            demo = sample;
+            inventory = data;
+            catalog = found;
+            int count = data.Devices.Count;
+            int missing = data.Devices.Count(d => d.Missing);
+            int review = data.Devices.Count(d => d.Review);
+            int n = found.Offers.Count;
+            bool partial = found.Warning != null || !data.VersionsRead;
+            string title = partial ? "Análise parcial" : count == 0 && n == 0 ? "Nenhum dispositivo compatível" :
+                missing + review > 0 ? "Confira os dispositivos" :
+                n > 0 ? "Há drivers disponíveis" : "Análise concluída";
+            string desc = count == 1 ? "1 dispositivo identificado. " : count + " dispositivos identificados. ";
+            if (missing > 0) desc += missing + " sem driver. ";
+            if (review > 0) desc += review + (review == 1 ? " requer atenção. " : " requerem atenção. ");
+            if (!data.VersionsRead) desc += "Leitura de versões incompleta. ";
+            if (found.Warning != null) desc += found.Warning;
+            else if (n == 0) desc += "Nenhum pacote oferecido pelo Windows Update para as categorias analisadas.";
+            else desc += n == 1 ? "O Windows Update oferece 1 pacote." : "O Windows Update oferece " + n + " pacotes.";
+            Header(title, desc, partial || missing + review > 0);
+            Refresh();
+        }
+
+        void Header(string title, string desc, bool warn)
+        {
+            Get<TextBlock>("SystemLabel").Text = inventory == null ? "VERIFICAÇÃO DO SISTEMA" :
+                inventory.OS + (demo ? "    •    DEMONSTRAÇÃO" : "    •    " + DateTime.Now.ToString("dd/MM/yyyy   HH:mm"));
+            Get<TextBlock>("Heading").Text = title;
+            Get<TextBlock>("Summary").Text = desc;
+            Get<Ellipse>("Disc").Fill = Paint(warn ? "#FFCC7B" : "#70F3CF");
+            Get<Path>("Mark").Data = Geometry.Parse(searching ? "M12 2 V16 M5 10 L12 17 19 10 M3 22 H21" :
+                warn ? "M12 3 L12 14 M12 20 L12 20.5" : "M1 13 L9 20 23 4");
+            var sweep = (RotateTransform)Get<Path>("Sweep").RenderTransform;
+            sweep.BeginAnimation(RotateTransform.AngleProperty, searching ?
+                new DoubleAnimation(0, 360, TimeSpan.FromSeconds(2.5)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+        }
+
+        void Refresh()
+        {
+            rows.Children.Clear();
+            Get<ScrollViewer>("Scroller").ScrollToTop();
+            var devices = inventory == null ? new List<Device>() : inventory.Devices;
+            var offers = catalog == null ? new List<Offer>() : catalog.Offers;
+            var matches = offers.ToDictionary(o => o, o => o.FindDevice(devices));
+            var counts = new[] { devices.Count + matches.Values.Count(d => d == null), offers.Count,
+                devices.Count(d => d.Missing), devices.Count(d => d.Review) };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool unknown = inventory == null || (i == 1 && catalog == null);
+                bool active = i == selected;
+                string count = unknown ? "–" : i == 1 && catalog.Warning != null && counts[i] == 0 ? "?" : counts[i].ToString();
+                var content = new StackPanel { Orientation = Orientation.Horizontal };
+                content.Children.Add(Text(labels[i], active ? "#FFFFFF" : "#3E516F", 14, true));
+                var number = Text(count, active ? "#FFFFFF" : "#4E607A", 12, true);
+                number.HorizontalAlignment = HorizontalAlignment.Center;
+                content.Children.Add(new Border { Background = Paint(active ? "#40FFFFFF" : "#CCFFFFFF"),
+                    Child = number, MinWidth = 21, Height = 21, Margin = new Thickness(9,0,0,0),
+                    Padding = new Thickness(5,0,5,1), CornerRadius = new CornerRadius(11) });
+                tabs[i].Content = content;
+                tabs[i].Background = Paint(active ? "#275BEC" : "Transparent");
+                System.Windows.Automation.AutomationProperties.SetName(tabs[i], labels[i] + " " + count);
+            }
+            if (selected == 1)
+            {
+                foreach (var o in offers) AddRow(matches[o], o);
+            }
+            else
+            {
+                foreach (var d in devices.OrderByDescending(x => x.Missing).ThenByDescending(x => x.Review)
+                    .ThenByDescending(x => matches.ContainsValue(x)).ThenBy(x => x.Category == Inventory.Video ? "" : x.Category).ThenBy(x => x.Name))
+                {
+                    if ((selected == 2 && !d.Missing) || (selected == 3 && !d.Review)) continue;
+                    AddRow(d, offers.FirstOrDefault(o => matches[o] == d));
+                }
+                if (selected == 0)
+                    foreach (var o in offers.Where(o => matches[o] == null)) AddRow(null, o);
+            }
+            Get<TextBlock>("Empty").Text = rows.Children.Count > 0 ? "" : inventory == null ?
+                (searching ? "Lendo o inventário do Windows…" : "Inventário indisponível.") :
+                selected == 0 ? "Nenhum dispositivo das categorias analisadas." :
+                selected == 1 ? (catalog == null ? "Aguardando o Windows Update…" : catalog.Warning ?? "Nenhuma oferta do Windows Update.") :
+                selected == 2 ? "Nenhum dispositivo identificado com o código 28." : "Nenhum outro problema detectado.";
+        }
+
+        static TextBlock Text(string value, string hex, double size, bool strong)
+        {
+            return new TextBlock { Text = value, FontSize = size, Foreground = Paint(hex), VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
+        }
+
+        static string Glyph(string cat)
+        {
+            switch (cat)
+            {
+                case Inventory.Video: return "\uE7F4";
+                case Inventory.Audio: return "\uE767";
+                case Inventory.Network: return "\uE839";
+                case Inventory.Radio: return "\uE702";
+                default: return "\uE722";
+            }
+        }
+
+        void AddRow(Device d, Offer o)
+        {
+            string cat = d == null ? o.Category : d.Category;
+            string title = d == null || selected == 1 ? o.Title : d.Name;
+            bool warn = d != null && (d.Missing || d.Review);
+            string status = o != null && selected == 1 ? (o.Optional ? "Opcional" : "Disponível") :
+                warn ? (d.Missing ? "Sem driver" : "Verificar") : o != null ? "Disponível" : "Instalado";
+            string version = d == null ? "Pacote do Windows Update" : d.Missing ? "Código 28" :
+                String.IsNullOrEmpty(d.Version) ? "Versão indisponível" : "Versão " + d.Version;
+            var grid = new Grid { Height = 56 };
+            foreach (var w in new[] { 54, -1, 138, 24 })
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w == -1 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
+            var glyph = Text(Glyph(cat), "#2958D6", 20, false);
+            glyph.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            grid.Children.Add(new Border { Background = Paint("#EDF2FF"), Width = 39, Height = 39,
+                HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(11), Child = glyph });
+            var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            body.Children.Add(Text(title, "#17263E", 15, true));
+            body.Children.Add(Text(cat + "   •   " + version, "#596A81", 13, false));
+            Grid.SetColumn(body, 1);
+            grid.Children.Add(body);
+            var chip = new Border { CornerRadius = new CornerRadius(13), HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(11, 4, 11, 5),
+                Background = Paint(warn && selected != 1 ? "#FFF0D6" : o != null ? "#E6EDFF" : "#DFF7EE"),
+                Child = Text(status, warn && selected != 1 ? "#884500" : o != null ? "#204CBF" : "#086949", 12, true) };
+            Grid.SetColumn(chip, 2);
+            grid.Children.Add(chip);
+            var arrow = Text("\uE76C", "#71809B", 12, false);
+            arrow.FontFamily = glyph.FontFamily;
+            arrow.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(arrow, 3);
+            grid.Children.Add(arrow);
+            var line = new Button { Content = grid, Padding = new Thickness(8,4,8,4), ToolTip = title + " • Ver detalhes" };
+            grid.SetBinding(FrameworkElement.WidthProperty, new System.Windows.Data.Binding("ActualWidth") { Source = rows, Converter = new RowWidth() });
+            line.Click += (s, e) => Details(d, o);
+            if (rows.Children.Count > 0) rows.Children.Add(new Border { Height = 1, Background = Paint("#E9EDF4") });
+            rows.Children.Add(line);
+        }
+
+        async void Details(Device d, Offer o)
+        {
+            string info = d == null ? "O pacote não foi associado a um único dispositivo local.\n" :
+                d.Name + "\n" + d.Category + "\n" + (d.Missing ? "Código 28" : "Versão: " + (d.Version ?? "indisponível")) +
+                (String.IsNullOrEmpty(d.Provider) ? "" : "\nFornecedor: " + d.Provider) +
+                (d.Date == null ? "" : "\nData do driver: " + d.Date) + "\n\n" + d.Advice;
+            if (o == null) { Info(info); return; }
+            info += "\n\nWindows Update" + (o.Optional ? " • opcional" : "") + "\n" + o.Title + "\n" + o.Model + " • " + o.Date;
+            if (demo || d == null)
+            {
+                Info(info + (demo ? "\n\nDemonstração sem instalação." : "\n\nConfira o pacote nas atualizações opcionais do Windows."));
+                return;
+            }
+            if (!Dialog(info + "\n\nPara continuar, o Windows vai pedir permissão de administrador.", true)) return;
+            try
+            {
+                var start = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--install " + o.Key)
+                    { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory };
+                using (var child = Process.Start(start))
+                {
+                    Window.IsEnabled = false;
+                    await Task.Run(() => child.WaitForExit());
+                }
+                Scan();
+            }
+            catch (System.ComponentModel.Win32Exception ex) { if (ex.NativeErrorCode != 1223) Info(ex.Message); }
+            finally { Window.IsEnabled = true; }
+        }
+    }
+
+    internal sealed class RowWidth : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type type, object parameter, System.Globalization.CultureInfo culture)
+        { return Math.Max(0, (double)value - 16); }
+        public object ConvertBack(object value, Type type, object parameter, System.Globalization.CultureInfo culture)
+        { throw new NotSupportedException(); }
+    }
+}
