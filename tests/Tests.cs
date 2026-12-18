@@ -33,7 +33,24 @@ namespace DriverLoad
                 Check(Inventory.Classify("Bluetooth", @"USB\E", new string[0], 0) == Inventory.Radio, "Bluetooth");
                 Check(new Device { Code = 22 }.Review && !new Device { Code = 22 }.Missing, "Desativado");
                 Check(new Device { BasicDisplay = true }.Review, "Vídeo básico");
-                var data = new Inventory { OS = "Windows 11" };
+                var data = new Inventory { OS = "Windows 11 Home", Cpu = "AMD Ryzen 5 5600", Threads = 12, Cores = 6, Board = "Placa B550" };
+                var memory = new Module { Type = 26, Bytes = 8589934592L, Speed = 2666, Configured = 2666, Part = "CMK16GX4M2B3200C16" };
+                data.Ram.Add(memory);
+                data.Ram.Add(memory);
+                Check(data.RamSize == "16 GB DDR4" && data.RamRate == 2666, "Capacidade e taxa");
+                Check(data.Suggestions().Single().Target == 3200, "Modelo com perfil superior");
+                Check(new Module { Part = "AX4U32008G16A-BBK20" }.ModelRate == 3200, "XPG");
+                Check(new Module { Part = "KF560C36BBEK2-32" }.ModelRate == 6000, "Kingston DDR5");
+                memory.Configured = 3200;
+                Check(data.Suggestions().Count == 0, "Taxa correta");
+                memory.Configured = 3199;
+                Check(data.Suggestions().Count == 0, "Tolerância de arredondamento");
+                memory.Configured = 0;
+                Check(data.Suggestions().Count == 0, "Taxa ausente");
+                memory.Configured = 2666;
+                data.Ram.Add(new Module { Type = 26, Speed = 2666, Configured = 2666 });
+                Check(data.Suggestions().Count == 0, "Limite do módulo mais lento");
+                data.Ram.RemoveAt(2);
                 var gpu = new Device { Category = Inventory.Video, Name = "NVIDIA GeForce RTX 4060", Version = "32.0.15.7628", Ids = new[] { @"PCI\DEMO" } };
                 data.Devices.Add(gpu);
                 data.Devices.Add(new Device { Category = Inventory.Network, Name = "Controlador de rede", Code = 28 });
@@ -52,17 +69,33 @@ namespace DriverLoad
                 Check(offer.FindDevice(new[] { new Device { Category = Inventory.Video, Ids = new[] { @"PCI\DEMO_2" } } }) == null, "Ignorar prefixos");
                 catalog.Offers.Add(offer);
 
+                var agent = new SimulatedAgent { DriverClass = "Display" };
+                Check(agent.Blocked(2), "Ignorar revisão diferente");
+                Check(agent.Run(false, 1) == 1223 && !agent.IsDownloaded, "Recusa de licença");
+                agent.DownloadError = true;
+                Check(agent.Blocked(1), "Falha no download impede instalação");
+                agent.DownloadError = false;
+                Check(agent.Run(false, 1) == 0 && agent.IsInstalled, "Atualizar sem nova confirmação");
+                Check(agent.Blocked(1), "Não reinstalar");
+                Check(new SimulatedAgent { DriverClass = "Firmware" }.Blocked(1), "Bloquear firmware");
+                Check(new SimulatedAgent { DriverClass = "MEDIA", RebootRequired = true }.Run(true, 1) == 3010, "Reinício pendente");
                 new Application();
                 var dash = new Dashboard();
                 dash.Report(data, catalog, true);
                 var window = dash.Window;
                 var rows = (StackPanel)window.FindName("Rows");
-                Check(rows.Children.OfType<Button>().Count() == 5, "Todos");
-                Render((FrameworkElement)window.Content);
+                Check(rows.Children.OfType<DockPanel>().Count() == 5, "Todos");
+                Check(rows.Children.OfType<DockPanel>().SelectMany(x => x.Children.OfType<Button>()).Count(b => (b.Content as string) == "Atualizar") == 1, "Atualizar direto");
+                Render((FrameworkElement)window.Content, "demo");
+                ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(rows.Children.OfType<StackPanel>().Count() == 1, "Aba de recomendações");
+                Render((FrameworkElement)window.Content, "tips");
+                var details = dash.MakeDialog("NVIDIA GeForce RTX 4060\nVídeo\nVersão: 32.0.15.7628\nFornecedor: NVIDIA\nData do driver: 10/06/2025\n\nO Windows reconheceu o dispositivo e não informou erros.", false);
+                Render((FrameworkElement)details.Content, "details", 490, 366);
                 foreach (string tab in new[] { "Updates", "Missing", "Review", "All" })
                 {
                     ((Button)window.FindName(tab)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(rows.Children.OfType<Button>().Count() == (tab == "All" ? 5 : tab == "Review" ? 0 : 1), tab);
+                    Check(rows.Children.OfType<DockPanel>().Count() == (tab == "All" ? 5 : tab == "Review" ? 0 : 1), tab);
                 }
                 dash.Report(data, new Catalog { Warning = "Offline" }, true);
                 Check(((TextBlock)window.FindName("Heading")).Text == "Análise parcial", "Falha de consulta");
@@ -72,6 +105,10 @@ namespace DriverLoad
                     var local = Inventory.Read();
                     var real = Catalog.Read();
                     dash.Report(local, real, false);
+                    Render((FrameworkElement)window.Content, "local");
+                    ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Render((FrameworkElement)window.Content, "local-tips");
+                    Console.WriteLine("RAM {0} | {1} | Referência {2} | Recomendações {3}", local.RamSize, local.RamSummary, local.RamReference, local.Suggestions().Count);
                     Console.WriteLine("Dispositivos: {0}; sem driver: {1}; verificar: {2}; com versão: {3}; ofertas: {4}; aviso: {5}",
                         local.Devices.Count, local.Devices.Count(x => x.Missing), local.Devices.Count(x => x.Review),
                         local.Devices.Count(x => !String.IsNullOrEmpty(x.Version)), real.Offers.Count, real.Warning ?? "nenhum");
@@ -81,10 +118,11 @@ namespace DriverLoad
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
 
-        static void Render(FrameworkElement view)
+        static void Render(FrameworkElement view, string name, int width = 980, int height = 730)
         {
             var root = new Border { Background = new SolidColorBrush(Color.FromRgb(244, 246, 250)) };
             var parent = (Window)view.Parent;
+            root.Background = parent.Background;
             root.Resources = parent.Resources;
             root.SetValue(TextElement.FontFamilyProperty, parent.FontFamily);
             root.SetValue(TextElement.FontSizeProperty, parent.FontSize);
@@ -93,15 +131,15 @@ namespace DriverLoad
             TextOptions.SetTextFormattingMode(root, TextFormattingMode.Display);
             parent.Content = null;
             root.Child = view;
-            var size = new Size(960, 712);
+            var size = new Size(width, height);
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(960, 712, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(root);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using (var file = File.Create("bin/demo.png")) encoder.Save(file);
+            using (var file = File.Create("bin/" + name + ".png")) encoder.Save(file);
             root.Child = null;
             parent.Content = view;
         }

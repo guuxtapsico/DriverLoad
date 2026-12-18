@@ -32,7 +32,7 @@ namespace DriverLoad
         }
     }
 
-    internal sealed class Inventory
+    internal sealed partial class Inventory
     {
         internal const string Video = "Vídeo", Audio = "Áudio", Network = "Rede", Radio = "Bluetooth", Camera = "Câmera";
         internal List<Device> Devices = new List<Device>();
@@ -83,6 +83,7 @@ namespace DriverLoad
         internal static Inventory Read()
         {
             var inv = new Inventory();
+            inv.ReadHardware();
             try
             {
                 Query("SELECT Caption FROM Win32_OperatingSystem", row =>

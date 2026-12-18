@@ -86,27 +86,34 @@ namespace DriverLoad
         }
 
         // Usado apenas no processo elevado. Não recebe caminhos, URLs ou comandos externos.
-        internal static string Install(string key, Func<string, bool> confirm, Action<string> progress)
+        internal static int Install(string key, Func<string, bool> license, Action<string> progress)
         {
-            dynamic s = Session();
+            return InstallFrom((object)Session(), () => Create("Microsoft.Update.UpdateColl"), key, license, progress);
+        }
+
+        internal static int InstallFrom(dynamic s, Func<object> collection, string key, Func<string, bool> license, Action<string> progress)
+        {
             dynamic result = Search(s);
             if ((int)result.ResultCode != 2)
                 throw new InvalidOperationException("A nova consulta ao Windows Update foi incompleta. Tente novamente.");
             for (int i = 0; i < result.Updates.Count; i++)
             {
                 dynamic update = result.Updates.Item(i);
+                string current = Guid.Parse((string)update.Identity.UpdateID).ToString("D") + ":" + (int)update.Identity.RevisionNumber;
+                if (current != key) continue;
                 Offer offer = ReadOffer(update);
                 if (offer == null || offer.Key != key) continue;
                 dynamic installer = s.CreateUpdateInstaller();
                 if (installer.IsBusy || installer.RebootRequiredBeforeInstallation)
                     throw new InvalidOperationException("Há outra instalação ou reinicialização pendente. Confira o Windows Update.");
-                if (update.InstallationBehavior.CanRequestUserInput || !update.EulaAccepted)
-                    throw new InvalidOperationException("Este pacote exige interação ou aceite de licença. Conclua pelo Windows Update.");
-                string question = offer.Title + "\n\n" + offer.Category + "  •  " + offer.Model + "\nData do driver: " + offer.Date +
-                    (offer.Optional ? "\n\nAtualização opcional. Instale apenas se precisar dela." : "") +
-                    "\n\nSalve seu trabalho. A tela, o som ou a rede podem ser interrompidos e pode ser necessário reiniciar.\n\nBaixar e instalar este driver agora?";
-                if (!confirm(question)) return "Instalação cancelada.";
-                dynamic set = Create("Microsoft.Update.UpdateColl");
+                if (!update.EulaAccepted)
+                {
+                    string terms = (string)update.EulaText;
+                    if (String.IsNullOrWhiteSpace(terms)) throw new InvalidOperationException("Não foi possível obter a licença do pacote.");
+                    if (!license(offer.Title + "\n\n" + terms)) return 1223;
+                    update.AcceptEula();
+                }
+                dynamic set = collection();
                 set.Add(update);
                 if (!update.IsDownloaded)
                 {
@@ -121,7 +128,7 @@ namespace DriverLoad
                 installer.AllowSourcePrompts = false;
                 dynamic installation = installer.Install();
                 Check((object)installation.GetUpdateResult(0), "instalar");
-                return installation.RebootRequired ? "Driver instalado. Reinicie o computador para concluir." : "Driver instalado com sucesso.";
+                return installation.RebootRequired ? 3010 : 0;
             }
             throw new InvalidOperationException("O pacote já não está disponível. Faça uma nova análise.");
         }

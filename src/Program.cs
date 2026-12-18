@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 
 [assembly: System.Reflection.AssemblyTitle("DriverLoad")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 [assembly: System.Reflection.AssemblyProduct("DriverLoad")]
 
 namespace DriverLoad
@@ -33,21 +33,17 @@ namespace DriverLoad
             panel.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 5, Margin = new Thickness(0, 16, 0, 0) });
             var window = new Window { Title = "DriverLoad • Instalação", Width = 460, Height = 160,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, Content = panel };
-            bool busy = false;
+            Chrome.Apply(window, 32, false);
+            bool busy = true;
+            Environment.ExitCode = 1;
             window.Closing += (s, e) => e.Cancel = busy;
             window.Loaded += async (s, e) =>
             {
                 try
                 {
-                    string result = await Task.Run(() => Catalog.Install(args[1],
-                        question => window.Dispatcher.Invoke(() => {
-                            if (!window.IsVisible) return false;
-                            busy = MessageBox.Show(window, question, "DriverLoad • Confirme o pacote", MessageBoxButton.YesNo,
-                                MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-                            return busy;
-                        }),
+                    Environment.ExitCode = await Task.Run(() => Catalog.Install(args[1],
+                        terms => window.Dispatcher.Invoke(() => License(window, terms)),
                         message => window.Dispatcher.Invoke(() => { label.Text = message; })));
-                    MessageBox.Show(window, result, "DriverLoad", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
@@ -57,6 +53,23 @@ namespace DriverLoad
                 finally { busy = false; window.Close(); }
             };
             app.Run(window);
+        }
+
+        static bool License(Window owner, string terms)
+        {
+            var content = new DockPanel { Margin = new Thickness(20) };
+            var dialog = new Window { Owner = owner, Title = "Licença do driver", Width = 600, Height = 480,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            DockPanel.SetDock(actions, Dock.Bottom);
+            actions.Children.Add(new Button { Content = "Cancelar", IsCancel = true, Padding = new Thickness(12,6,12,6) });
+            var accept = new Button { Content = "Aceitar e instalar", Margin = new Thickness(12,0,0,0), Padding = new Thickness(12,6,12,6) };
+            accept.Click += (s,e) => dialog.DialogResult = true;
+            actions.Children.Add(accept);
+            content.Children.Add(actions);
+            content.Children.Add(new TextBox { Text = terms, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0,0,0,14) });
+            return dialog.ShowDialog() == true;
         }
     }
 }
