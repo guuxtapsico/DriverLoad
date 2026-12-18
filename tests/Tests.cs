@@ -79,6 +79,39 @@ namespace DriverLoad
                 Check(agent.Blocked(1), "Não reinstalar");
                 Check(new SimulatedAgent { DriverClass = "Firmware" }.Blocked(1), "Bloquear firmware");
                 Check(new SimulatedAgent { DriverClass = "MEDIA", RebootRequired = true }.Run(true, 1) == 3010, "Reinício pendente");
+                var full = GameComponents.Inspect(f => true, true, 534296, "v14.52.37025.00", true);
+                Check(full.Count == 4 && full.All(c => c.Action == null), "Componentes disponíveis");
+                GraphicsCheck.Describe(full[0], true, false);
+                Check(!full[0].NeedsAttention, "DX12 indisponível não exige pacote legado");
+                GraphicsCheck.Describe(full[0], false, false);
+                Check(full[0].Action == "Ver drivers", "Falha em D3D11 encaminha para os drivers");
+                var absent = GameComponents.Inspect(f => false, true, 0, "", false);
+                Check(absent.Single(c => c.Id == GameComponents.Windows).Action == "Windows Update", "DirectX do Windows");
+                Check(absent.Count(c => c.Action == "Baixar e instalar") == 3, "Três downloads possíveis");
+                Check(!absent.Single(c => c.Id == GameComponents.Legacy).NeedsAttention, "Legado opcional");
+                Check(GameComponents.Inspect(f => true, true, 528040, "14.40.33810.0", true).Single(c => c.Id == GameComponents.Visual).Action == "Atualizar", "Visual C++ antigo");
+                Check(GameComponents.Inspect(f => false, true, 528040, "14.99.99999.0", true).Single(c => c.Id == GameComponents.Visual).Action == "Ver suporte", "Sem downgrade");
+                Check(GameComponents.Inspect(f => true, false, 528040, "", false).All(c => c.Id != GameComponents.Visual), "Sem instalador x64 em x86");
+                Check(GameComponents.Inspect(f => f != "msvcp140.dll", true, 528040, "v14.52.37025.00", true).Single(c => c.Id == GameComponents.Visual).Action == "Reparar", "VC incompleto");
+                Check(GameInstaller.Package("system") == null && GameInstaller.Package("https://example.org/file.exe") == null, "Lista de pacotes fechada");
+                using (var content = new MemoryStream(new byte[] { 1, 2, 3 }))
+                    Check(!GameInstaller.Matches(content, GameInstaller.Package("directx").Hash), "Arquivo incorreto bloqueado");
+                if (args.Contains("--downloads"))
+                {
+                    foreach (var id in new[] { "net48", "vc64", "directx" })
+                    {
+                        var pkg = GameInstaller.Package(id);
+                        string path = Path.Combine("bin", "check-" + Guid.NewGuid().ToString("N") + ".exe");
+                        try
+                        {
+                            pkg.Fetch(path, msg => {});
+                            using (var input = File.OpenRead(path))
+                                Check(GameInstaller.Matches(input, pkg.Hash), "Download válido de " + id);
+                            Console.WriteLine("Download conferido: " + id);
+                        }
+                        finally { if (File.Exists(path)) File.Delete(path); }
+                    }
+                }
                 new Application();
                 var dash = new Dashboard();
                 dash.Report(data, catalog, true);
@@ -90,6 +123,15 @@ namespace DriverLoad
                 ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(rows.Children.OfType<StackPanel>().Count() == 1, "Aba de recomendações");
                 Render((FrameworkElement)window.Content, "tips");
+                data.Games = GameComponents.Inspect(f => f != "d3dx11_43.dll" && f != "msvcp140.dll", true, 534296, "", false);
+                GraphicsCheck.Describe(data.Games[0], true, true);
+                dash.Report(data, catalog, true);
+                Check(rows.Children.OfType<DockPanel>().Count() == 5, "Painel de jogos");
+                Render((FrameworkElement)window.Content, "games");
+                Render((FrameworkElement)window.Content, "small", 780, 600);
+                rows.Children.OfType<DockPanel>().First().Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(rows.Children.OfType<StackPanel>().Count() == 1, "Acesso às dicas de hardware");
+                rows.Children.OfType<DockPanel>().First().Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var details = dash.MakeDialog("NVIDIA GeForce RTX 4060\nVídeo\nVersão: 32.0.15.7628\nFornecedor: NVIDIA\nData do driver: 10/06/2025\n\nO Windows reconheceu o dispositivo e não informou erros.", false);
                 Render((FrameworkElement)details.Content, "details", 490, 366);
                 foreach (string tab in new[] { "Updates", "Missing", "Review", "All" })
@@ -107,6 +149,9 @@ namespace DriverLoad
                     dash.Report(local, real, false);
                     Render((FrameworkElement)window.Content, "local");
                     ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Render((FrameworkElement)window.Content, "local-games");
+                    foreach (var item in local.Games) Console.WriteLine(item.Name + " - " + item.Status);
+                    rows.Children.OfType<DockPanel>().First().Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render((FrameworkElement)window.Content, "local-tips");
                     Console.WriteLine("RAM {0} | {1} | Referência {2} | Recomendações {3}", local.RamSize, local.RamSummary, local.RamReference, local.Suggestions().Count);
                     Console.WriteLine("Dispositivos: {0}; sem driver: {1}; verificar: {2}; com versão: {3}; ofertas: {4}; aviso: {5}",

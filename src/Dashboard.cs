@@ -22,7 +22,7 @@ namespace DriverLoad
         Inventory inventory;
         Catalog catalog;
         int selected;
-        bool searching, demo;
+        bool searching, demo, hardwareView;
         string installationStatus;
 
         T Get<T>(string name) { return (T)Window.FindName(name); }
@@ -38,7 +38,7 @@ namespace DriverLoad
             scan = Get<Button>("Scan");
             rows = Get<StackPanel>("Rows");
             scan.Click += (s, e) => { installationStatus = null; Scan(); };
-            Get<Button>("About").Click += (s, e) => Info("DriverLoad 1.1.0\n\nVerifica vídeo, áudio, rede, Bluetooth e câmeras. Selecione uma linha para ver os detalhes.\n\nO Windows Update pode oferecer drivers opcionais ou diferentes dos disponíveis no site do fabricante. Uma oferta não prova que o driver instalado está desatualizado.\n\nO painel compara a taxa configurada da RAM com a indicada pelo modelo ou firmware. As sugestões não modificam a BIOS.\n\nO inventário fica neste PC. A consulta online usa o serviço de atualização configurado no Windows.");
+            Get<Button>("About").Click += (s, e) => Info("DriverLoad 1.2.0\n\nVerifica vídeo, áudio, rede, Bluetooth e câmeras. Selecione uma linha para ver os detalhes.\n\nO Windows Update pode oferecer drivers opcionais ou diferentes dos disponíveis no site do fabricante. Uma oferta não prova que o driver instalado está desatualizado.\n\nO painel compara a taxa configurada da RAM com a indicada pelo modelo ou firmware. As sugestões não modificam a BIOS.\n\nEm Recomendações, confira os componentes de jogos. O DriverLoad baixa os pacotes escolhidos da Microsoft e verifica os arquivos antes de instalar.\n\nO inventário fica neste PC. A consulta online usa o serviço de atualização configurado no Windows.");
             Get<Button>("Manager").Click += (s, e) => Open(System.IO.Path.Combine(Environment.SystemDirectory, "mmc.exe"),
                 "\"" + System.IO.Path.Combine(Environment.SystemDirectory, "devmgmt.msc") + "\"");
             Get<Button>("Settings").Click += (s, e) => Open("ms-settings:windowsupdate", "");
@@ -62,13 +62,14 @@ namespace DriverLoad
             catch (Exception ex) { Info("Não foi possível abrir essa ferramenta. " + ex.Message); }
         }
 
-        internal async void Scan()
+        internal async void Scan(bool returnToGames = false)
         {
             if (searching) return;
             demo = false;
             searching = true;
             scan.IsEnabled = false;
-            selected = 0;
+            selected = returnToGames ? 4 : 0;
+            hardwareView = false;
             inventory = null;
             catalog = null;
             Header("Lendo o sistema…", null);
@@ -148,8 +149,9 @@ namespace DriverLoad
             var offers = catalog == null ? new List<Offer>() : catalog.Offers;
             var matches = offers.ToDictionary(o => o, o => o.FindDevice(devices));
             var tips = inventory == null ? new List<Recommendation>() : inventory.Suggestions();
+            int pending = inventory == null ? 0 : inventory.Games.Count(c => c.NeedsAttention);
             var counts = new[] { devices.Count + matches.Values.Count(d => d == null), offers.Count,
-                devices.Count(d => d.Missing), devices.Count(d => d.Review), tips.Count };
+                devices.Count(d => d.Missing), devices.Count(d => d.Review), tips.Count + pending };
             for (int i = 0; i < tabs.Length; i++)
             {
                 bool unknown = inventory == null || (i == 1 && catalog == null);
@@ -164,9 +166,9 @@ namespace DriverLoad
                     content.Children.Add(bulb);
                 }
                 content.Children.Add(Text(labels[i], active ? "#FFFFFF" : "#3E516F", 14, true));
-                var number = Text(count, active ? "#FFFFFF" : i == 4 && tips.Count > 0 ? "#8B4A07" : "#4E607A", 12, true);
+                var number = Text(count, active ? "#FFFFFF" : i == 4 && counts[i] > 0 ? "#8B4A07" : "#4E607A", 12, true);
                 number.HorizontalAlignment = HorizontalAlignment.Center;
-                content.Children.Add(new Border { Background = Paint(active ? "#40FFFFFF" : i == 4 && tips.Count > 0 ? "#FFE3AE" : "#CCFFFFFF"),
+                content.Children.Add(new Border { Background = Paint(active ? "#40FFFFFF" : i == 4 && counts[i] > 0 ? "#FFE3AE" : "#CCFFFFFF"),
                     Child = number, MinWidth = 21, Height = 21, Margin = new Thickness(9,0,0,0),
                     Padding = new Thickness(5,0,5,1), CornerRadius = new CornerRadius(11) });
                 tabs[i].Content = content;
@@ -175,7 +177,8 @@ namespace DriverLoad
             }
             if (selected == 4)
             {
-                foreach (var tip in tips) AddTip(tip);
+                if (inventory != null && inventory.Games.Count > 0) AddGameSection(tips);
+                else foreach (var tip in tips) AddTip(tip);
             }
             else if (selected == 1)
             {
@@ -282,13 +285,19 @@ namespace DriverLoad
             if (Dialog(info + "\n\nA instalação pode interromper a tela, o som ou a rede por alguns instantes.", true)) Install(o);
         }
 
-        async void Install(Offer o)
+        void Install(Offer o)
         {
             if (demo) { Info("Demonstração sem instalação."); return; }
             if (!Window.IsEnabled || searching || catalog == null || !catalog.Offers.Contains(o)) return;
+            RunPackage("--install " + o.Key, o.Title, false);
+        }
+
+        async void RunPackage(string args, string title, bool game)
+        {
+            if (!Window.IsEnabled || demo) return;
             try
             {
-                var start = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--install " + o.Key)
+                var start = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, args)
                     { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory };
                 using (var child = Process.Start(start))
                 {
@@ -297,11 +306,12 @@ namespace DriverLoad
                     Window.IsEnabled = true;
                     installationStatus = null;
                     if (child.ExitCode == 0 || child.ExitCode == 3010)
-                        installationStatus = child.ExitCode == 3010 ? "Driver instalado. Reinicie o computador para concluir." : "Driver instalado • " + o.Title;
+                        installationStatus = (game ? "Componente instalado" : "Driver instalado") +
+                            (child.ExitCode == 3010 ? ". Reinicie o computador para concluir." : " • " + title);
                     else if (child.ExitCode != 1223 && child.ExitCode != 1)
                         Info("Instalação interrompida\nO processo de atualização foi encerrado.");
                 }
-                Scan();
+                Scan(game);
             }
             catch (System.ComponentModel.Win32Exception ex) { if (ex.NativeErrorCode != 1223) Info(ex.Message); }
             finally { Window.IsEnabled = true; }

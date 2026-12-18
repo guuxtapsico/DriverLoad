@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 
 [assembly: System.Reflection.AssemblyTitle("DriverLoad")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 [assembly: System.Reflection.AssemblyProduct("DriverLoad")]
 
 namespace DriverLoad
@@ -24,10 +24,10 @@ namespace DriverLoad
                 app.Run(dash.Window);
                 return;
             }
-            if (args.Length != 2 || args[0] != "--install" ||
-                !Regex.IsMatch(args[1], @"\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}:[0-9]{1,10}\z") ||
-                !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return;
-            var label = new TextBlock { Text = "Conferindo o pacote no Windows Update…", FontSize = 16, TextWrapping = TextWrapping.Wrap };
+            if (args.Length != 2 || !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return;
+            GameInstaller package = args[0] == "--component" ? GameInstaller.Package(args[1]) : null;
+            if (package == null && (args[0] != "--install" || !Regex.IsMatch(args[1], @"\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}:[0-9]{1,10}\z"))) return;
+            var label = new TextBlock { Text = package == null ? "Conferindo o pacote no Windows Update…" : "Verificando os componentes…", FontSize = 16, TextWrapping = TextWrapping.Wrap };
             var panel = new StackPanel { Margin = new Thickness(24), VerticalAlignment = VerticalAlignment.Center };
             panel.Children.Add(label);
             panel.Children.Add(new ProgressBar { IsIndeterminate = true, Height = 5, Margin = new Thickness(0, 16, 0, 0) });
@@ -41,9 +41,10 @@ namespace DriverLoad
             {
                 try
                 {
-                    Environment.ExitCode = await Task.Run(() => Catalog.Install(args[1],
-                        terms => window.Dispatcher.Invoke(() => License(window, terms)),
-                        message => window.Dispatcher.Invoke(() => { label.Text = message; })));
+                    Action<string> progress = message => window.Dispatcher.Invoke(() => { label.Text = message; });
+                    Environment.ExitCode = await Task.Run(() => package == null ?
+                        Catalog.Install(args[1], terms => window.Dispatcher.Invoke(() => License(window, terms)), progress) :
+                        package.Install(progress));
                 }
                 catch (Exception ex)
                 {

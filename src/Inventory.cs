@@ -84,6 +84,8 @@ namespace DriverLoad
         {
             var inv = new Inventory();
             inv.ReadHardware();
+            inv.Games = GameComponents.Read();
+            GraphicsCheck.Probe(inv.Games.Single(c => c.Id == GameComponents.Windows));
             try
             {
                 Query("SELECT Caption FROM Win32_OperatingSystem", row =>
