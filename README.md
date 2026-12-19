@@ -1,5 +1,7 @@
 # DriverLoad
 
+**[Baixar DriverLoad.exe para Windows](https://github.com/guuxtapsico/DriverLoad/releases/latest/download/DriverLoad.exe)** · [Histórico de versões](https://github.com/guuxtapsico/DriverLoad/releases)
+
 Aplicativo portátil em português para verificar as atualizações do Windows e os drivers de vídeo, áudio, rede, Bluetooth e câmeras. Ao abrir, o DriverLoad identifica os dispositivos presentes, lê as versões instaladas e consulta o Windows Update.
 
 ![Tela do DriverLoad com dados fictícios, um driver ausente e uma oferta disponível](docs/driverload.png)
