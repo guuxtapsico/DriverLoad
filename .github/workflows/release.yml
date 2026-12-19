@@ -1,0 +1,30 @@
+name: Publicar DriverLoad
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar e testar a versão da tag
+        shell: powershell
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Tag inválida' }
+          $version = $tag.Substring(1)
+          .\build.ps1 -Test -ReleaseVersion $version
+          $built = [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path '.\bin\DriverLoad.exe').Path)
+          if ($built.Version.ToString(3) -ne $version) { throw 'Versão incorreta' }
+      - name: Publicar o executável no GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" ./bin/DriverLoad.exe --verify-tag --title "DriverLoad $env:GITHUB_REF_NAME" --generate-notes

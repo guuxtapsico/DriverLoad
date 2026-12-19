@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 
 namespace DriverLoad
 {
-    internal static class Tests
+    internal static partial class Tests
     {
         static int checks;
         static void Check(bool value, string description)
@@ -62,7 +62,14 @@ namespace DriverLoad
                     DriverClass = "Display", Title = "NVIDIA • Display", DriverModel = gpu.Name, DriverHardwareID = @"pci\demo",
                     BrowseOnly = true, DriverVerDate = new DateTime(2025, 9, 1), Identity = new { UpdateID = Guid.Empty.ToString(), RevisionNumber = 4 } });
                 Check(offer.Optional && offer.Key.EndsWith(":4"), "Metadados");
-                Check(Catalog.ReadOffer(new { Type = 1 }) == null, "Excluir software");
+                var windows = Catalog.ReadOffer(new { Type = 1, IsHidden = false, IsInstalled = false,
+                    Title = "Atualização cumulativa do Windows 11", BrowseOnly = false,
+                    Identity = new { UpdateID = Guid.NewGuid().ToString(), RevisionNumber = 7 } });
+                Check(windows.IsWindows && windows.FindDevice(data.Devices) == null, "Sistema separado dos drivers");
+                Check(Catalog.ReadOffer(new { Type = 1, IsHidden = true }) == null, "Ignorar itens ocultos");
+                Check(Catalog.ReadOffer(new { Type = 1, IsHidden = false, IsInstalled = true }) == null, "Ignorar pacotes instalados");
+                Check(!Catalog.Filter.Contains("Type="), "Busca drivers e sistema");
+                Check(new SimulatedAgent { Software = true }.Run(true, 1) == 0, "Simular instalação pelo Windows Update");
                 Check(Catalog.ReadOffer(new { Type = 2, IsHidden = false, IsInstalled = false, DriverClass = "System" }) == null, "Excluir sistema");
                 Check(offer.FindDevice(data.Devices) == gpu, "ID completo");
                 Check(offer.FindDevice(new[] { gpu, gpu }) == null, "Sem associação ambígua");
@@ -119,7 +126,20 @@ namespace DriverLoad
                 var rows = (StackPanel)window.FindName("Rows");
                 Check(rows.Children.OfType<DockPanel>().Count() == 5, "Todos");
                 Check(rows.Children.OfType<DockPanel>().SelectMany(x => x.Children.OfType<Button>()).Count(b => (b.Content as string) == "Atualizar") == 1, "Atualizar direto");
+                var next = ReleaseTests();
+                catalog.Offers.Add(windows);
+                dash.Report(data, catalog, true);
+                Check(rows.Children.OfType<DockPanel>().Count() == 6, "Windows Update em Todos");
                 Render((FrameworkElement)window.Content, "demo");
+                ((Button)window.FindName("Updates")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(rows.Children.OfType<DockPanel>().Count() == 2, "Windows Update e driver em Atualizações");
+                dash.ShowRelease(next);
+                Check(((Border)window.FindName("AppBanner")).Visibility == Visibility.Visible, "Aviso da nova versão");
+                Render((FrameworkElement)window.Content, "update");
+                Render((FrameworkElement)window.Content, "update-small", 780, 560);
+                dash.ShowRelease(null);
+                Check(((Border)window.FindName("AppBanner")).Visibility == Visibility.Collapsed, "Sem aviso se já atualizado");
+                catalog.Offers.Remove(windows);
                 ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(rows.Children.OfType<StackPanel>().Count() == 1, "Aba de recomendações");
                 Render((FrameworkElement)window.Content, "tips");
@@ -144,9 +164,12 @@ namespace DriverLoad
                 Console.WriteLine("{0} testes passaram.", checks);
                 if (args.Contains("--inspect"))
                 {
+                    try { var remote = AppRelease.Latest(); Console.WriteLine("GitHub: " + (remote == null ? "sem atualização" : remote.Version.ToString())); }
+                    catch (Exception ex) { Console.WriteLine("GitHub: " + Dashboard.ReleaseError(ex)); }
                     var local = Inventory.Read();
                     var real = Catalog.Read();
                     dash.Report(local, real, false);
+                    Console.WriteLine("Windows Update: {0} de sistema, {1} de drivers", real.Offers.Count(o => o.IsWindows), real.Offers.Count(o => !o.IsWindows));
                     Render((FrameworkElement)window.Content, "local");
                     ((Button)window.FindName("Suggestions")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Render((FrameworkElement)window.Content, "local-games");

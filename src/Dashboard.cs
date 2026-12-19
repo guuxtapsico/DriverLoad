@@ -22,7 +22,7 @@ namespace DriverLoad
         Inventory inventory;
         Catalog catalog;
         int selected;
-        bool searching, demo, hardwareView;
+        bool searching, demo, hardwareView, choseTab;
         string installationStatus;
 
         T Get<T>(string name) { return (T)Window.FindName(name); }
@@ -34,11 +34,12 @@ namespace DriverLoad
                 Window = (Window)XamlReader.Load(stream);
             tabs = new[] { Get<Button>("All"), Get<Button>("Updates"), Get<Button>("Missing"), Get<Button>("Review"), Get<Button>("Suggestions") };
             Chrome.MainWindow(Window);
-            foreach (var tab in tabs) tab.Click += (s, e) => { selected = Array.IndexOf(tabs, (Button)s); Refresh(); };
+            SetupReleaseBar();
+            foreach (var tab in tabs) tab.Click += (s, e) => { choseTab = true; selected = Array.IndexOf(tabs, (Button)s); Refresh(); };
             scan = Get<Button>("Scan");
             rows = Get<StackPanel>("Rows");
             scan.Click += (s, e) => { installationStatus = null; Scan(); };
-            Get<Button>("About").Click += (s, e) => Info("DriverLoad 1.2.0\n\nVerifica vídeo, áudio, rede, Bluetooth e câmeras. Selecione uma linha para ver os detalhes.\n\nO Windows Update pode oferecer drivers opcionais ou diferentes dos disponíveis no site do fabricante. Uma oferta não prova que o driver instalado está desatualizado.\n\nO painel compara a taxa configurada da RAM com a indicada pelo modelo ou firmware. As sugestões não modificam a BIOS.\n\nEm Recomendações, confira os componentes de jogos. O DriverLoad baixa os pacotes escolhidos da Microsoft e verifica os arquivos antes de instalar.\n\nO inventário fica neste PC. A consulta online usa o serviço de atualização configurado no Windows.");
+            Get<Button>("About").Click += (s, e) => Info("DriverLoad " + AppRelease.Current.ToString(3) + "\n\nVerifica vídeo, áudio, rede, Bluetooth e câmeras. Selecione uma linha para ver os detalhes.\n\nO Windows Update pode oferecer drivers opcionais ou diferentes dos disponíveis no site do fabricante. Uma oferta não prova que o driver instalado está desatualizado.\n\nO painel compara a taxa configurada da RAM com a indicada pelo modelo ou firmware. As sugestões não modificam a BIOS.\n\nEm Recomendações, confira os componentes de jogos. O DriverLoad baixa os pacotes escolhidos da Microsoft e verifica os arquivos antes de instalar.\n\nO inventário fica neste PC. O aplicativo consulta o Windows Update e verifica novas versões no GitHub. Clique na versão no topo para consultar novamente.");
             Get<Button>("Manager").Click += (s, e) => Open(System.IO.Path.Combine(Environment.SystemDirectory, "mmc.exe"),
                 "\"" + System.IO.Path.Combine(Environment.SystemDirectory, "devmgmt.msc") + "\"");
             Get<Button>("Settings").Click += (s, e) => Open("ms-settings:windowsupdate", "");
@@ -68,6 +69,7 @@ namespace DriverLoad
             demo = false;
             searching = true;
             scan.IsEnabled = false;
+            choseTab = returnToGames;
             selected = returnToGames ? 4 : 0;
             hardwareView = false;
             inventory = null;
@@ -84,6 +86,7 @@ namespace DriverLoad
                     catalog = await request;
                 else catalog = new Catalog { Warning = "O Windows Update demorou para responder. Tente outra vez." };
                 searching = false;
+                if (!choseTab && catalog.Offers.Count > 0) selected = 1;
                 Report(inventory, catalog, false);
             }
             catch (Exception ex)
@@ -150,7 +153,8 @@ namespace DriverLoad
             var matches = offers.ToDictionary(o => o, o => o.FindDevice(devices));
             var tips = inventory == null ? new List<Recommendation>() : inventory.Suggestions();
             int pending = inventory == null ? 0 : inventory.Games.Count(c => c.NeedsAttention);
-            var counts = new[] { devices.Count + matches.Values.Count(d => d == null), offers.Count,
+            var displayed = new HashSet<Device>(matches.Values.Where(d => d != null));
+            var counts = new[] { devices.Count + offers.Count - displayed.Count, offers.Count,
                 devices.Count(d => d.Missing), devices.Count(d => d.Review), tips.Count + pending };
             for (int i = 0; i < tabs.Length; i++)
             {
@@ -182,18 +186,24 @@ namespace DriverLoad
             }
             else if (selected == 1)
             {
-                foreach (var o in offers) AddRow(matches[o], o);
+                foreach (var o in offers.OrderByDescending(o => o.IsWindows).ThenBy(o => o.Optional)) AddRow(matches[o], o);
             }
             else
             {
+                if (selected == 0)
+                    foreach (var o in offers.Where(o => o.IsWindows).OrderBy(o => o.Optional)) AddRow(null, o);
                 foreach (var d in devices.OrderByDescending(x => x.Missing).ThenByDescending(x => x.Review)
                     .ThenByDescending(x => matches.ContainsValue(x)).ThenBy(x => x.Category == Inventory.Video ? "" : x.Category).ThenBy(x => x.Name))
                 {
                     if ((selected == 2 && !d.Missing) || (selected == 3 && !d.Review)) continue;
-                    AddRow(d, offers.FirstOrDefault(o => matches[o] == d));
+                    if (selected == 0 && displayed.Contains(d))
+                    {
+                        foreach (var o in offers.Where(o => matches[o] == d)) AddRow(d, o);
+                    }
+                    else AddRow(d, offers.FirstOrDefault(o => matches[o] == d));
                 }
                 if (selected == 0)
-                    foreach (var o in offers.Where(o => matches[o] == null)) AddRow(null, o);
+                    foreach (var o in offers.Where(o => !o.IsWindows && matches[o] == null)) AddRow(null, o);
             }
             Get<TextBlock>("Empty").Text = rows.Children.Count > 0 ? "" : inventory == null ?
                 (searching ? "Lendo o inventário do Windows…" : "Inventário indisponível.") :
@@ -213,6 +223,7 @@ namespace DriverLoad
         {
             switch (cat)
             {
+                case "Windows Update": return "\uE895";
                 case Inventory.Video: return "\uE7F4";
                 case Inventory.Audio: return "\uE767";
                 case Inventory.Network: return "\uE839";
@@ -230,7 +241,8 @@ namespace DriverLoad
                 warn ? (d.Missing ? "Sem driver" : "Verificar") : o != null ? "Disponível" : "Instalado";
             string version = d == null ? "Pacote do Windows Update" : d.Missing ? "Código 28" :
                 String.IsNullOrEmpty(d.Version) ? "Versão indisponível" : "Versão " + d.Version;
-            var grid = new Grid { Height = 56 };
+            if (o != null && o.IsWindows) version = o.Optional ? "Atualização opcional" : "Atualização do sistema";
+            var grid = new Grid { MinHeight = 56 };
             foreach (var w in new[] { 54, -1, 138, 24 })
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w == -1 ? new GridLength(1, GridUnitType.Star) : new GridLength(w) });
             var glyph = Text(Glyph(cat), "#2958D6", 20, false);
@@ -239,7 +251,10 @@ namespace DriverLoad
             grid.Children.Add(new Border { Background = Paint("#EDF2FF"), Width = 39, Height = 39,
                 HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(11), Child = glyph });
             var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            body.Children.Add(Text(title, "#17263E", 15, true));
+            var heading = Text(title, "#17263E", 15, true);
+            heading.TextWrapping = TextWrapping.Wrap;
+            heading.MaxHeight = 41;
+            body.Children.Add(heading);
             body.Children.Add(Text(cat + "   •   " + version, "#596A81", 13, false));
             Grid.SetColumn(body, 1);
             grid.Children.Add(body);
@@ -276,6 +291,12 @@ namespace DriverLoad
 
         void Details(Device d, Offer o)
         {
+            if (o != null && o.IsWindows)
+            {
+                if (Dialog(o.Title + "\n\nWindows Update" + (o.Optional ? " • opcional" : "") +
+                    "\n\nO Windows pode solicitar uma reinicialização após instalar esta atualização.", true)) Install(o);
+                return;
+            }
             string info = d == null ? "O pacote não foi associado a um único dispositivo local.\n" :
                 d.Name + "\n" + d.Category + "\n" + (d.Missing ? "Código 28" : "Versão: " + (d.Version ?? "indisponível")) +
                 (String.IsNullOrEmpty(d.Provider) ? "" : "\nFornecedor: " + d.Provider) +
@@ -289,12 +310,12 @@ namespace DriverLoad
         {
             if (demo) { Info("Demonstração sem instalação."); return; }
             if (!Window.IsEnabled || searching || catalog == null || !catalog.Offers.Contains(o)) return;
-            RunPackage("--install " + o.Key, o.Title, false);
+            RunPackage("--install " + o.Key, o.Title, false, o.IsWindows);
         }
 
-        async void RunPackage(string args, string title, bool game)
+        async void RunPackage(string args, string title, bool game, bool windows = false)
         {
-            if (!Window.IsEnabled || demo) return;
+            if (!Window.IsEnabled || demo || applyingRelease) return;
             try
             {
                 var start = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, args)
@@ -306,7 +327,7 @@ namespace DriverLoad
                     Window.IsEnabled = true;
                     installationStatus = null;
                     if (child.ExitCode == 0 || child.ExitCode == 3010)
-                        installationStatus = (game ? "Componente instalado" : "Driver instalado") +
+                        installationStatus = (windows ? "Atualização instalada" : game ? "Componente instalado" : "Driver instalado") +
                             (child.ExitCode == 3010 ? ". Reinicie o computador para concluir." : " • " + title);
                     else if (child.ExitCode != 1223 && child.ExitCode != 1)
                         Info("Instalação interrompida\nO processo de atualização foi encerrado.");

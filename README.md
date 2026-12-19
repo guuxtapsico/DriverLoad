@@ -1,6 +1,6 @@
 # DriverLoad
 
-Aplicativo portátil em português para conferir drivers de vídeo, áudio, rede, Bluetooth e câmeras no Windows. Ao abrir, o DriverLoad identifica os dispositivos presentes, lê as versões instaladas e consulta o Windows Update.
+Aplicativo portátil em português para verificar as atualizações do Windows e os drivers de vídeo, áudio, rede, Bluetooth e câmeras. Ao abrir, o DriverLoad identifica os dispositivos presentes, lê as versões instaladas e consulta o Windows Update.
 
 ![Tela do DriverLoad com dados fictícios, um driver ausente e uma oferta disponível](docs/driverload.png)
 
@@ -10,9 +10,28 @@ Aplicativo portátil em português para conferir drivers de vídeo, áudio, rede
 
 1. Use o Windows 10 ou 11 com .NET Framework 4.8 ou superior. Abra `DriverLoad.exe` e aguarde a análise. A consulta online pode demorar até dois minutos.
 2. Selecione um dispositivo para ver os detalhes. **Sem driver** indica o código 28 do Windows. **Verificar** inclui outros estados, como um dispositivo desativado ou o adaptador de vídeo básico da Microsoft.
-3. Em **Atualizações**, confira os pacotes oferecidos pelo Windows. Um pacote opcional pode ser uma alternativa ao driver atual. Verifique o modelo e a necessidade antes de prosseguir.
+3. A primeira aba, **Atualizações**, reúne os pacotes do sistema e os drivers disponíveis. **Todos** inclui também o inventário local. Se a consulta encontrar ofertas, o aplicativo abre **Atualizações**, preservando uma aba que você já tenha escolhido. Um pacote opcional pode ser uma alternativa ao driver atual. Verifique o modelo e a necessidade antes de prosseguir.
 4. Salve seu trabalho e clique em **Atualizar** ao lado do pacote. O DriverLoad confere de novo a oferta, baixa, instala e atualiza a lista. O Windows pode solicitar permissão de administrador. Se houver uma licença pendente, leia os termos e escolha se aceita. A tela, a rede ou o som podem ser interrompidos. O programa nunca reinicia o PC automaticamente.
 5. Em **Recomendações**, consulte **FiveM e ReShade**. Use o botão **Hardware** para ver possíveis ajustes de RAM, o uso do adaptador de vídeo básico ou um pedido de reinício do dispositivo. Nenhuma recomendação altera a BIOS.
+
+## Atualização do aplicativo
+
+O DriverLoad verifica a última versão estável em [GitHub Releases](https://github.com/guuxtapsico/DriverLoad/releases) ao iniciar e a cada hora enquanto estiver aberto. Clique no número da versão no topo para consultar novamente. A verificação envia requisições públicas ao GitHub sem transmitir o inventário do computador.
+
+![Exemplo de uma nova versão do DriverLoad e atualizações do Windows](docs/atualizacao.png)
+
+Quando o aviso **Atualização de aplicativo disponível** aparecer, clique em **Atualizar agora**. O DriverLoad baixa o executável, verifica a versão e o SHA-256 informado pelo GitHub, substitui o arquivo e reabre. A pasta precisa permitir gravação. O arquivo anterior fica ao lado do executável, com o sufixo `.bak`. Se a nova versão não confirmar a abertura, o aplicativo tenta restaurar a anterior. Uma falha no GitHub não impede a análise do Windows.
+
+### Publicar uma versão
+
+O fluxo em `.github/workflows/release.yml` compila no Windows e executa os testes ao receber uma tag no formato `vMAJOR.MINOR.PATCH`. A versão do executável é derivada da tag. Após os testes, o fluxo publica a release com o anexo `DriverLoad.exe`. Por exemplo, para publicar a versão 1.3.0 no repositório configurado com o GitHub Actions habilitado, use estes comandos no commit desejado.
+
+```powershell
+git tag v1.3.0
+git push origin v1.3.0
+```
+
+Para as próximas versões, incremente o número da tag. Um commit comum na branch principal não aciona atualizações. O aplicativo verifica o proprietário e o nome do repositório, ignora rascunhos e prévias e exige o [digest do executável publicado](https://docs.github.com/en/rest/releases/assets#get-a-release-asset). A confiança depende da segurança da conta e do repositório. O hash detecta divergências no download e não substitui uma assinatura independente do editor.
 
 ## FiveM e ReShade
 
@@ -42,7 +61,7 @@ O DriverLoad não lê diretamente os perfis XMP ou EXPO. Confirme a compatibilid
 ## Limites e privacidade
 
 - O programa usa o catálogo configurado no Windows. As ofertas podem variar conforme a política da organização. A ausência de ofertas não garante a versão mais recente do fabricante.
-- A análise local usa WMI e filtra classes de dispositivos Plug and Play. Algumas portas e interfaces virtuais são excluídas. Dispositivos sem classe só aparecem quando um identificador compatível permite reconhecer a categoria. O programa não busca BIOS, firmware, pacotes de chipset nem atualizações gerais do sistema.
+- A análise local usa WMI e filtra classes de dispositivos Plug and Play. Algumas portas e interfaces virtuais são excluídas. Dispositivos sem classe só aparecem quando um identificador compatível permite reconhecer a categoria. O filtro de drivers exclui as classes de BIOS, firmware e chipset. A consulta inclui ainda os pacotes de sistema que o agente do Windows Update classifica como software.
 - A consulta online usa o agente do Windows Update. O DriverLoad não envia o inventário para o GitHub nem mantém um serviço próprio de telemetria. Se a consulta falhar, a análise é marcada como parcial.
 - A instalação é individual. O processo elevado confere novamente a classe, o identificador e a revisão do pacote no catálogo. Não recebe endereços de download nem caminhos de instaladores externos.
 
@@ -55,7 +74,7 @@ Na pasta do projeto, abra o Windows PowerShell. O script usa o compilador C# do 
 .\bin\DriverLoad.exe
 ```
 
-O parâmetro `-Test` usa dados fictícios e gera uma prévia em `bin/demo.png`. Use `-Inspect` para também ler o inventário local e consultar o Windows Update. O fluxo de instalação é simulado. Os testes não instalam drivers. Depois de compilar os testes, execute `bin\\Tests.exe --downloads` para verificar os três downloads reais da Microsoft sem executar os instaladores. As prévias com dados locais ficam em `bin/`, pasta ignorada pelo Git.
+O parâmetro `-Test` usa dados fictícios e gera uma prévia em `bin/demo.png`. Use `-Inspect` para também ler o inventário local e consultar o Windows Update. O fluxo de instalação é simulado. Os testes não instalam drivers. Depois de compilar os testes, execute `bin\Tests.exe --downloads` para verificar os três downloads reais da Microsoft sem executar os instaladores. As prévias com dados locais ficam em `bin/`, pasta ignorada pelo Git.
 
 ## Referências da Microsoft
 

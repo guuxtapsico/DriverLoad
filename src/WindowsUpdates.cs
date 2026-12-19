@@ -7,10 +7,10 @@ namespace DriverLoad
     internal sealed class Offer
     {
         internal string Title, Category, HardwareId, Model, Key, Date;
-        internal bool Optional;
+        internal bool Optional, IsWindows;
         internal Device FindDevice(IEnumerable<Device> devices)
         {
-            if (String.IsNullOrWhiteSpace(HardwareId)) return null;
+            if (IsWindows || String.IsNullOrWhiteSpace(HardwareId)) return null;
             var matches = devices.Where(d => d.Category == Category &&
                 d.Ids.Contains(HardwareId, StringComparer.OrdinalIgnoreCase)).Take(2).ToList();
             return matches.Count == 1 ? matches[0] : null;
@@ -21,7 +21,7 @@ namespace DriverLoad
     {
         internal List<Offer> Offers = new List<Offer>();
         internal string Warning;
-        internal const string Filter = "IsInstalled=0 and IsHidden=0 and Type='Driver'";
+        internal const string Filter = "IsInstalled=0 and IsHidden=0";
 
         static dynamic Create(string id)
         {
@@ -44,14 +44,17 @@ namespace DriverLoad
 
         internal static Offer ReadOffer(dynamic update)
         {
-            if ((int)update.Type != 2 || update.IsHidden || update.IsInstalled) return null;
-            string category = Inventory.Category((string)update.DriverClass);
+            int type = (int)update.Type;
+            if ((type != 1 && type != 2) || update.IsHidden || update.IsInstalled) return null;
+            bool windows = type == 1;
+            string category = windows ? "Windows Update" : Inventory.Category((string)update.DriverClass);
             if (category == null) return null;
             return new Offer {
                 Key = Guid.Parse((string)update.Identity.UpdateID).ToString("D") + ":" + (int)update.Identity.RevisionNumber,
-                Category = category, Title = (string)update.Title, Model = (string)update.DriverModel,
-                HardwareId = (string)update.DriverHardwareID, Optional = (bool)update.BrowseOnly,
-                Date = ((DateTime)update.DriverVerDate).ToString("dd/MM/yyyy")
+                Category = category, Title = (string)update.Title, IsWindows = windows,
+                Model = windows ? null : (string)update.DriverModel,
+                HardwareId = windows ? null : (string)update.DriverHardwareID, Optional = (bool)update.BrowseOnly,
+                Date = windows ? null : ((DateTime)update.DriverVerDate).ToString("dd/MM/yyyy")
             };
         }
 
@@ -117,13 +120,13 @@ namespace DriverLoad
                 set.Add(update);
                 if (!update.IsDownloaded)
                 {
-                    progress("Baixando o driver pelo Windows Update…");
+                    progress("Baixando o pacote pelo Windows Update…");
                     dynamic downloader = s.CreateUpdateDownloader();
                     downloader.Updates = set;
                     dynamic download = downloader.Download();
                     Check((object)download.GetUpdateResult(0), "baixar");
                 }
-                progress("Instalando o driver. Aguarde…");
+                progress("Instalando a atualização. Aguarde…");
                 installer.Updates = set;
                 installer.AllowSourcePrompts = false;
                 dynamic installation = installer.Install();
@@ -137,7 +140,7 @@ namespace DriverLoad
         {
             if ((int)result.ResultCode != 2)
                 throw new InvalidOperationException("O Windows não confirmou a operação de " + action +
-                    " o driver (0x" + ((int)result.HResult).ToString("X8") + "). Confira o Windows Update.");
+                    " o pacote (0x" + ((int)result.HResult).ToString("X8") + "). Confira o Windows Update.");
         }
     }
 }

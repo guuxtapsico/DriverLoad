@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Controls;
 
 [assembly: System.Reflection.AssemblyTitle("DriverLoad")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 [assembly: System.Reflection.AssemblyProduct("DriverLoad")]
 
 namespace DriverLoad
@@ -20,7 +19,8 @@ namespace DriverLoad
             if (args.Length == 0)
             {
                 var dash = new Dashboard();
-                dash.Window.Loaded += (s, e) => dash.Scan();
+                dash.Window.Loaded += (s, e) => { dash.Scan(); dash.StartReleaseChecks(); };
+                dash.Window.ContentRendered += (s, e) => AppRelease.SignalReady();
                 app.Run(dash.Window);
                 return;
             }
@@ -59,7 +59,7 @@ namespace DriverLoad
         static bool License(Window owner, string terms)
         {
             var content = new DockPanel { Margin = new Thickness(20) };
-            var dialog = new Window { Owner = owner, Title = "Licença do driver", Width = 600, Height = 480,
+            var dialog = new Window { Owner = owner, Title = "Licença da atualização", Width = 600, Height = 480,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             DockPanel.SetDock(actions, Dock.Bottom);

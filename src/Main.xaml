@@ -48,6 +48,12 @@
       <TextBlock Margin="10,0,0,1" FontSize="23" FontWeight="Bold" VerticalAlignment="Center">Driver<Run Foreground="#275BEC">Load</Run></TextBlock>
     </StackPanel>
     <StackPanel Name="Actions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-10,0">
+      <Button Name="CheckApp" BorderBrush="#D8DFEB" BorderThickness="1" Background="White" Height="40" Foreground="#2855BE" Padding="12,0" Margin="0,0,10,0" ToolTip="Verificar atualização de aplicativo">
+        <StackPanel Orientation="Horizontal">
+          <Path Stroke="#275BEC" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M9 1 V12 M4 7 L9 12 14 7 M2 13 V16 H16 V13" Width="19" Height="18" VerticalAlignment="Center" Margin="0,0,7,0"/>
+          <TextBlock Name="CurrentVersion" VerticalAlignment="Center" FontSize="13"/>
+        </StackPanel>
+      </Button>
       <Button Name="About" Margin="0,0,10,0" Background="White" BorderThickness="1" BorderBrush="#D8DFEB" Padding="15,0" Height="40">
         <StackPanel Orientation="Horizontal">
           <Path Stroke="#415A7B" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M9 1 A8 8 0 1 0 9 17 A8 8 0 1 0 9 1 M9 8.4 V13 M9 5.2 V5.6" Width="19" Height="19" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -65,7 +71,20 @@
       <Button Name="Maximize" Width="38" Height="38" Padding="0" ToolTip="Maximizar"><Path Name="MaxGlyph" Stroke="#435574" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M1 1 H12 V12 H1 Z"/></Button>
       <Button Name="Close" Width="38" Height="38" Padding="0" ToolTip="Fechar"><Path Stroke="#435574" StrokeThickness="1.6" Data="M1 1 L13 13 M1 13 L13 1"/></Button>
     </StackPanel>
-    <Border Grid.Row="1" CornerRadius="17" Padding="24,0" Height="168">
+    <StackPanel Grid.Row="1">
+    <Border Name="AppBanner" Background="#DDF6EE" BorderBrush="#B0E6D5" BorderThickness="1" CornerRadius="13" Margin="0,0,0,12" Padding="16,10" Visibility="Collapsed">
+      <DockPanel>
+        <Button Name="UpdateApp" DockPanel.Dock="Right" Background="#08765C" Foreground="White" Padding="18,8" VerticalAlignment="Center" Content="Atualizar agora" ToolTip="Baixar a versão e reiniciar apenas o DriverLoad"/>
+        <Border Width="35" Height="35" CornerRadius="18" Background="#BBEBDB" Margin="0,0,12,0">
+          <Path Stroke="#076950" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M17.5 25 V10 M11 16 L17.5 9.5 24 16"/>
+        </Border>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Name="AppHeading" Text="Atualização de aplicativo disponível" FontSize="15" FontWeight="SemiBold" Foreground="#0E4B40"/>
+          <TextBlock Name="AppDetail" FontSize="13" Foreground="#236554" TextWrapping="Wrap" Margin="0,1,10,0"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Border CornerRadius="17" Padding="24,0" Height="168">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.6">
           <GradientStop Color="#10203E"/><GradientStop Offset="0.65" Color="#163269"/><GradientStop Offset="1" Color="#1D4785"/>
@@ -113,13 +132,14 @@
         </Grid>
       </Grid>
     </Border>
+    </StackPanel>
     <Border Name="Notice" Grid.Row="2" Background="#FFF1D6" CornerRadius="9" Padding="12,7" Margin="0,9,0,0" Visibility="Collapsed">
       <TextBlock Name="NoticeText" Foreground="#834613" TextWrapping="Wrap" FontSize="13"/>
     </Border>
     <Border Grid.Row="3" Background="#E7ECF5" CornerRadius="13" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="4">
       <StackPanel Orientation="Horizontal">
-        <Button Name="All" Padding="12,7" Margin="0,0,3,0"/>
         <Button Name="Updates" Padding="12,7" Margin="0,0,3,0"/>
+        <Button Name="All" Padding="12,7" Margin="0,0,3,0"/>
         <Button Name="Missing" Padding="12,7" Margin="0,0,3,0"/>
         <Button Name="Review" Padding="12,7" Margin="0,0,3,0"/>
         <Button Name="Suggestions" Padding="12,7"/>

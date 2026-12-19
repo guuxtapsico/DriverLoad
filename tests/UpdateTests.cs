@@ -23,7 +23,8 @@ namespace DriverLoad
         public string DriverClass { get; set; }
         public string DriverHardwareID { get { return "ID"; } }
         public DateTime DriverVerDate { get { return DateTime.Today; } }
-        public int Type { get { return 2; } }
+        public bool Software { get; set; }
+        public int Type { get { return Software ? 1 : 2; } }
         public object Identity { get { return new { UpdateID = Guid.Empty.ToString(), RevisionNumber = 1 }; } }
         public int Count { get { return 1; } }
         public SimulatedAgent Item(int index) { return this; }
